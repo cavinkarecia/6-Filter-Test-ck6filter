@@ -12,7 +12,11 @@ const monthLabel = (k) => {
 const tone = (s) => (s >= 14 ? "pass" : s >= 10 ? "review" : "fail");
 const safe = (s) => String(s || "idea").replace(/[^A-Za-z0-9]+/g, "_").slice(0, 60);
 const mgrReview = (r) =>
-  r.verdictBasis === "awaiting_business_head" ? "Waiting for business head" : r.verdictBasis && r.verdictBasis !== "skill" ? "Decided by business head" : "Not needed";
+  r.escalation
+    ? r.escalation.status === "pending"
+      ? `Escalated to ${(r.escalation.sentTo || []).join(", ")}: waiting`
+      : `${r.escalation.status === "approved" ? "Approved" : "Rejected"} by ${r.escalation.decidedBy}${r.escalation.decidedAt ? " on " + String(r.escalation.decidedAt).slice(0, 10) : ""}`
+    : r.verdictBasis === "awaiting_business_head" ? "Waiting for business head" : r.verdictBasis && r.verdictBasis !== "skill" ? "Decided by business head" : "Not needed";
 
 const PILLS = [
   { id: "ALL", label: "Ideas submitted" },

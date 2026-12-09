@@ -11,7 +11,7 @@ process.env.SESSION_SECRET ||= "test-secret-test-secret-test-secret";
 const { initDb, query } = await import("../lib/db.js");
 const { callSkillTool } = await import("../lib/skillScreenings.js");
 await initDb();
-for (const t of ["sf_filter6","sf_decision","sf_idea_version","sf_idea_audit","sf_idea","sf_team_choice"]) await query(`DROP TABLE IF EXISTS ${t}`);
+for (const t of ["sf_filter6","sf_escalation","sf_decision","sf_idea_version","sf_idea_audit","sf_idea","sf_team_choice"]) await query(`DROP TABLE IF EXISTS ${t}`);
 await query(`DELETE FROM org_roster`); await query(`DELETE FROM business_head_teams`); await query(`DELETE FROM users WHERE email LIKE '%@t.test' OR email IN ('ingersal@cavinkare.com','harshini.c@cavinkare.com','sanjai.s@cavinkare.com','kavitha.k@cavinkare.com','navin.d@cavinkare.com')`);
 const U = (id, name, role, team) => ({ id, name, email: `${id}@t.test`, role, team });
 const users = {
@@ -159,6 +159,7 @@ assert.equal((await query(`SELECT COUNT(*)::int n FROM sf_idea WHERE id=$1`,[s1.
 // ---- Slack-code identity verification on a shared account (Slack stubbed) ----
 process.env.SLACK_BOT_TOKEN = "xoxb-test";
 const slackPosts = [];
+const slackBodies = [];
 const realFetch = globalThis.fetch;
 globalThis.fetch = async (url, opts = {}) => {
   const u = String(url);
@@ -169,7 +170,7 @@ globalThis.fetch = async (url, opts = {}) => {
     return j({ ok: true, user: { id: "U_" + em.split("@")[0], profile: { real_name: "Slack " + em } } });
   }
   if (u.includes("conversations.open")) return j({ ok: true, channel: { id: "D1" } });
-  if (u.includes("chat.postMessage")) { slackPosts.push(JSON.parse(opts.body).text); return j({ ok: true }); }
+  if (u.includes("chat.postMessage")) { const b = JSON.parse(opts.body); slackPosts.push(b.text); slackBodies.push(b); return j({ ok: true }); }
   return realFetch(url, opts);
 };
 const sh2 = {id:"shared2",name:"CIA Shared",email:"claudecia2@cavinkare.com",role:"BM",team:"R&D"};
@@ -371,6 +372,67 @@ await rejects(deleteSkillIdeaForWeb(adminU, v1.ideaId), /not found/i);
   assert.notEqual((await call(users.other || users.admin, "GET", `/api/skill-ideas?id=${id}&download=bad`)).status, 200);
   assert.equal((await call(users.peer, "POST", "/api/skill-ideas", { download: "month-output", ids: [id], month: "2026-12" })).status, 403, "month export is admin only");
 }
+
+// ---- escalate an exception to the Business Head (Slack message with Approve and Reject links) ----
+{
+  const { decideEscalation, escalationForToken } = await import("../lib/skillScreenings.js");
+  const nog = await run(users.owner,"submit_idea",payload({proposition:"Exception test one",scores:sc(8,8,8,8,8),total:40,verdict:"NO-GO",idempotencyKey:"esc1"}));
+  const goIdea = await run(users.owner,"submit_idea",payload({proposition:"Already go idea",scores:sc(14,14,14,14,14),total:70,verdict:"GO",idempotencyKey:"esc0"}));
+  await rejects(run(users.owner,"escalate_to_business_head",{ideaId:goIdea.ideaId}), /already a GO/);
+  await rejects(run(users.peer,"escalate_to_business_head",{ideaId:nog.ideaId}), /not found/);
+  const pre = await run(users.owner,"escalate_to_business_head",{ideaName:"Exception test one"});
+  assert.equal(pre.needsConfirmation,true); assert.equal(pre.businessHeads[0].email,"bh@t.test"); assert.ok(pre.businessHeads[0].name);
+  const before = slackBodies.length;
+  await rejects(run(users.owner,"escalate_to_business_head",{ideaId:nog.ideaId,confirm:true,reason:"short"}), /at least 10/);
+  assert.equal(slackBodies.length,before,"nothing sent without a reason");
+  const sent = await run(users.owner,"escalate_to_business_head",{ideaId:nog.ideaId,confirm:true,filter:"F2",reason:"Margin was computed at the wrong trade deduction"});
+  assert.equal(sent.recorded,true); assert.equal(sent.sentTo[0].email,"bh@t.test");
+  const body = slackBodies.at(-1); const btns = body.blocks.find(b=>b.type==="actions").elements;
+  assert.deepEqual(btns.map(b=>b.text.text),["Approve","Reject"]); assert.match(JSON.stringify(body.blocks),/Exception test one/); assert.match(JSON.stringify(body.blocks),/40 \/ 100/);
+  const tok = new URL(btns[0].url).searchParams.get("t"); assert.match(btns[0].url,/\/bh-review\?t=[a-f0-9]{48}&d=GO$/); assert.match(btns[1].url,/&d=NO-GO$/);
+  const pend = (await run(users.bh,"list_pending_decisions",{})).pending.map(i=>i.ideaId); assert.ok(pend.includes(nog.ideaId),"escalated NO-GO shows in the Business Head queue");
+  const g1 = await run(users.owner,"get_idea",{ideaId:nog.ideaId}); assert.equal(g1.escalation.status,"pending"); assert.equal(g1.verdictBasis,"awaiting_business_head"); assert.equal(g1.skillVerdict,"NO-GO");
+  await rejects(run(users.owner,"escalate_to_business_head",{ideaId:nog.ideaId,confirm:true,reason:"asking again right now"}), /already waiting/);
+  assert.equal((await escalationForToken(tok)).proposition,"Exception test one"); assert.equal(await escalationForToken("x".repeat(48)),null);
+  await rejects(decideEscalation(tok,"GO","short"), /at least 10/);
+  await rejects(decideEscalation("0".repeat(48),"GO","a long enough comment"), /not valid/);
+  const dd = await decideEscalation(tok,"NO-GO","Verdict stands, margin is not credible"); assert.equal(dd.decision,"rejected");
+  await rejects(decideEscalation(tok,"GO","changing my mind after that"), /already/);
+  const g2 = await run(users.owner,"get_idea",{ideaId:nog.ideaId}); assert.equal(g2.escalation.status,"rejected"); assert.ok(pre.businessHeads.map(h=>h.name).includes(g2.escalation.decidedBy)); assert.equal(sent.sentTo.length,pre.businessHeads.length); assert.equal(g2.verdict,"NO-GO"); assert.equal(g2.total,40);
+  // approve path: the exception is granted, the skill's own verdict and score stay on record
+  const nog2 = await run(users.owner,"submit_idea",payload({proposition:"Exception test two",scores:sc(9,9,9,9,9),total:45,verdict:"NO-GO",idempotencyKey:"esc2"}));
+  await run(users.owner,"escalate_to_business_head",{ideaId:nog2.ideaId,confirm:true,filter:"ALL",reason:"New costing from Finance changes the case"});
+  const tok2 = new URL(slackBodies.at(-1).blocks.find(b=>b.type==="actions").elements[0].url).searchParams.get("t");
+  assert.equal((await decideEscalation(tok2,"GO","Approved as an exception, proceed")).decision,"approved");
+  const row = (await listSkillIdeasForWeb(users.owner)).find(r=>r.ideaId===nog2.ideaId);
+  assert.equal(row.verdict,"GO"); assert.equal(row.skillVerdict,"NO-GO"); assert.equal(row.escalation.status,"approved"); assert.equal(row.total,45);
+  // a BH cannot escalate for a team with no head
+  const dmIdea = await run(users.dm,"submit_idea",payload({proposition:"No head idea",scores:sc(8,8,8,8,8),total:40,verdict:"NO-GO",idempotencyKey:"esc3"}));
+  await rejects(run(users.dm,"escalate_to_business_head",{ideaId:dmIdea.ideaId}), /No Business Head/);
+  // the page behind the Slack buttons
+  {
+    const { handleBhReview } = await import("../lib/bhReview.js");
+    const { EventEmitter } = await import("node:events");
+    const hit = async (method, path, form) => {
+      const req = new EventEmitter(); req.method = method; req.url = path;
+      const out = { status: 0, body: "", headers: {}, setHeader(k, v) { this.headers[k] = v; }, end(b) { this.body = String(b || ""); } };
+      const p = handleBhReview(req, Object.defineProperty(out, "statusCode", { set(v) { out.status = v; }, get() { return out.status; } }));
+      if (form) { req.emit("data", new URLSearchParams(form).toString()); }
+      req.emit("end"); const handled = await p; return { handled, ...out };
+    };
+    const n3 = await run(users.owner,"submit_idea",payload({proposition:"Exception page idea",scores:sc(8,8,8,8,8),total:40,verdict:"NO-GO",idempotencyKey:"esc4"}));
+    await run(users.owner,"escalate_to_business_head",{ideaId:n3.ideaId,confirm:true,filter:"F5",reason:"Revenue bridge was entered wrongly"});
+    const t3 = new URL(slackBodies.at(-1).blocks.find(b=>b.type==="actions").elements[1].url).searchParams.get("t");
+    assert.equal((await hit("GET","/api/other")).handled,false);
+    const g = await hit("GET",`/bh-review?t=${t3}&d=NO-GO`); assert.equal(g.status,200); assert.match(g.body,/Exception page idea/); assert.match(g.body,/Approve/); assert.match(g.body,/Reject/);
+    assert.equal((await hit("GET","/bh-review?t=nope")).status,404);
+    const bad = await hit("POST","/bh-review",{t:t3,d:"GO",comment:"short"}); assert.equal(bad.status,400); assert.match(bad.body,/at least 10/);
+    assert.equal((await run(users.owner,"get_idea",{ideaId:n3.ideaId})).escalation.status,"pending","a GET or a bad POST decides nothing");
+    const ok = await hit("POST","/bh-review",{t:t3,d:"NO-GO",comment:"Rejected, the revenue bridge does not hold"}); assert.equal(ok.status,200); assert.match(ok.body,/Rejected/);
+    assert.match((await hit("GET",`/bh-review?t=${t3}`)).body,/Already decided/);
+  }
+}
+
 globalThis.fetch = realFetch;
 // untouched platform tables
 assert.equal((await query(`SELECT COUNT(*)::int n FROM propositions`))[0].n,0);
