@@ -3,6 +3,7 @@ import react from "@vitejs/plugin-react";
 import { handleApiRequest } from "./lib/apiRouter.js";
 import { redactSecrets, sendJson } from "./lib/http.js";
 import { applySecurityHeaders } from "./lib/securityHeaders.js";
+import { serveBulkTemplate } from "./lib/serveBulkTemplate.js";
 
 const ENV_KEYS = [
   "ANTHROPIC_API_KEY",
@@ -37,6 +38,8 @@ function apiPlugin(env) {
         // Vite needs inline preamble + HMR websocket; keep production CSP on server.js.
         applySecurityHeaders(res, { viteDev: true });
         try {
+          // Public template download — no login, before any API auth.
+          if (await serveBulkTemplate(req, res)) return;
           const handled = await handleApiRequest(req, res);
           if (handled) return;
         } catch (e) {

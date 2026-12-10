@@ -116,7 +116,8 @@ function logs(){
   +'<select id="month">'+opts(uniq(r=>mon(r.at)).filter(m=>!F.year||m.slice(0,4)===F.year).reverse(),F.month,"All months")+'</select>'
   +'<select id="by">'+opts(uniq(r=>r.by),F.by,"All submitters")+'</select>'
   +'<select id="cat">'+opts(uniq(r=>r.cat),F.cat,"All categories")+'</select></div>'
-  +'<div class="bar">'+P.map(([k,l])=>'<button class="pill'+(pill===k?" on":"")+'" data-p="'+k+'">'+l+" "+(c[k]||0)+"</button>").join("")+'</div>';
+  +'<div class="bar">'+P.map(([k,l])=>'<button class="pill'+(pill===k?" on":"")+'" data-p="'+k+'">'+l+" "+(c[k]||0)+"</button>").join("")
+  +'<button class="btn" data-a="link" data-u="'+esc((D.origin||"")+"/templates/6-filter-test-bulk-template.xlsx")+'">Download bulk template</button></div>';
  if(D.truncated)h+='<div class="note">Showing the latest '+D.shown+' of '+D.matching+' ideas. Ask Claude to narrow it by team, month or verdict.</div>';
  if(!shown.length)return h+'<div class="note">No ideas match.</div>';
  h+='<table><thead><tr><th>Status</th><th>Proposition</th><th class="hide-s">Team</th><th class="hide-s">Created by</th><th>Filters</th><th class="hide-s">Submitted</th></tr></thead><tbody>';
