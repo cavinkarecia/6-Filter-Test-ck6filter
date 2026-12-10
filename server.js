@@ -17,7 +17,10 @@ import { handleBhReview } from "./lib/bhReview.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DIST = path.join(__dirname, "dist");
+const TEMPLATES = path.join(__dirname, "templates");
 const PORT = Number(process.env.PORT) || 10000;
+const BULK_TEMPLATE = "6-filter-test-bulk-template.xlsx";
+const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
 const MIME = {
   ".html": "text/html; charset=utf-8",
@@ -33,6 +36,7 @@ const MIME = {
   ".woff": "font/woff",
   ".woff2": "font/woff2",
   ".map": "application/json; charset=utf-8",
+  ".xlsx": XLSX_MIME,
 };
 
 function safeFilePath(urlPath) {
@@ -41,6 +45,28 @@ function safeFilePath(urlPath) {
   const resolved = path.resolve(DIST, relative);
   if (!resolved.startsWith(DIST)) return null;
   return resolved;
+}
+
+async function serveTemplate(req, res) {
+  const pathname = decodeURIComponent((req.url || "/").split("?")[0]);
+  if (!pathname.startsWith("/templates/")) return false;
+  if (pathname !== `/templates/${BULK_TEMPLATE}`) {
+    res.statusCode = 404;
+    res.end("Not found");
+    return true;
+  }
+  try {
+    const body = await readFile(path.join(TEMPLATES, BULK_TEMPLATE));
+    res.statusCode = 200;
+    res.setHeader("Content-Type", XLSX_MIME);
+    res.setHeader("Content-Disposition", `attachment; filename="${BULK_TEMPLATE}"`);
+    res.setHeader("Cache-Control", "public, max-age=3600");
+    res.end(body);
+  } catch {
+    res.statusCode = 404;
+    res.end("Not found");
+  }
+  return true;
 }
 
 async function serveStatic(req, res) {
@@ -75,6 +101,7 @@ const server = createServer(async (req, res) => {
     if (await handleMcpHttp(req, res)) return;
     const handled = await handleApiRequest(req, res);
     if (handled) return;
+    if (await serveTemplate(req, res)) return;
     await serveStatic(req, res);
   } catch (e) {
     const status = e.status && Number.isInteger(e.status) ? e.status : 500;
