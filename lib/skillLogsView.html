@@ -83,7 +83,17 @@ const rsText=r=>r.rs>0?(r.rs+" resubmission"+(r.rs===1?"":"s")):"No resubmission
 const chText=r=>r.rs>0?((r.sc>0?"Score up "+r.sc:r.sc<0?"Score down "+Math.abs(r.sc):"Score unchanged")+" after "+r.rs+" resubmission"+(r.rs===1?"":"s")):"";
 const bhText=r=>{const e=r.esc;if(e){const d=String(e.da||"").slice(0,10);return e.s==="pending"?"Escalated to "+e.to.join(", ")+": waiting":(e.s==="approved"?"Approved by ":"Rejected by ")+e.by+(d?" on "+d:"")}
  return r.bh==="awaiting_business_head"?"Waiting for business head":r.bh&&r.bh!=="skill"?"Decided by business head":"Not needed"};
-let ESC=null,VIEW=null;
+let ESC=null,VIEW=null,SHARE=null;
+function sharePanel(r){
+ if(!SHARE||SHARE.id!==r.id)return"";
+ let h='<div class="sec" style="margin-top:8px"><h3>Share on Slack</h3>';
+ if(SHARE.busy)return h+'<div class="mu">'+esc(SHARE.msg||"Sending...")+'</div></div>';
+ if(SHARE.done)return h+'<div>'+esc(SHARE.done)+'</div><div class="acts"><button class="btn" id="shx">Close</button></div></div>';
+ if(SHARE.err)return h+'<div style="color:var(--ng)">'+esc(SHARE.err)+'</div><div class="acts"><button class="btn" id="shx">Close</button></div></div>';
+ return h+'<div class="mu" style="margin:0 0 6px">Send this idea to a CavinKare colleague on Slack (email must end in @cavinkare.com).</div>'
+  +'<div class="bar"><input id="she" class="q" type="email" placeholder="name@cavinkare.com" value="'+esc(SHARE.email||"")+'" autocomplete="email"><button class="btn p" id="shgo">Send</button><button class="btn" id="shx">Cancel</button></div>'
+  +'<div class="mu" style="color:var(--ng)">'+esc(SHARE.msg||"")+'</div></div>';
+}
 function escPanel(r){
  if(!ESC||ESC.id!==r.id)return"";
  let h='<div class="sec" style="margin-top:8px"><h3>Escalate to the Business Head</h3>';
@@ -135,10 +145,11 @@ function logs(){
     +'<div class="acts"><button class="btn p" data-a="view" data-id="'+esc(r.id)+'">View report</button>'
     +(r.mine&&r.sv&&r.sv!=="GO"&&!(r.esc&&r.esc.s!=="pending")?'<button class="btn" data-a="esc" data-id="'+esc(r.id)+'">'+(r.esc?"Send to Business Head again":"Escalate to Business Head")+'</button>':"")
     +(r.mine?'<button class="btn" data-a="resub" data-id="'+esc(r.id)+'">Resubmit</button>':'')
+    +'<button class="btn" data-a="share" data-id="'+esc(r.id)+'">Share on Slack</button>'
     +'<button class="btn" data-a="link" data-u="'+esc(u+"output")+'">Output PDF</button>'
     +'<button class="btn" data-a="link" data-u="'+esc(u+"inputs")+'">Inputs PDF</button>'
     +'<button class="btn" data-a="link" data-u="'+esc(u+"inputs-xlsx")+'">Inputs Excel</button></div>'
-    +escPanel(r)+reportPanel(r)+'<div class="mu" style="margin-top:4px">PDF and Excel open in your browser. If asked, sign in to the platform once.</div></td></tr>';
+    +sharePanel(r)+escPanel(r)+reportPanel(r)+'<div class="mu" style="margin-top:4px">PDF and Excel open in your browser. If asked, sign in to the platform once.</div></td></tr>';
   }
  });
  return h+"</tbody></table>";
@@ -304,7 +315,7 @@ function render(){
  if(keep&&$("q")){const q=$("q");q.focus();q.setSelectionRange(q.value.length,q.value.length)}
  size();
 }
-document.addEventListener("input",e=>{if(e.target.id==="esr"&&ESC)ESC.reason=e.target.value;if(e.target.id==="q"){F.q=e.target.value;render()}if(e.target.id==="em")V.email=e.target.value.trim()});
+document.addEventListener("input",e=>{if(e.target.id==="esr"&&ESC)ESC.reason=e.target.value;if(e.target.id==="she"&&SHARE)SHARE.email=e.target.value.trim();if(e.target.id==="q"){F.q=e.target.value;render()}if(e.target.id==="em")V.email=e.target.value.trim()});
 document.addEventListener("change",e=>{const id=e.target.id;if(id==="esf"&&ESC){ESC.filter=e.target.value;return}if(id==="steam"){S.team=e.target.value;return render()}if(id==="syear"){S.year=e.target.value;S.month="";S.per="all";return render()}if(id==="smonth"){S.month=e.target.value;S.per="all";return render()}if(id==="year"){F.year=e.target.value;if(F.month&&F.year&&F.month.slice(0,4)!==F.year)F.month="";return render()}if(["scope","team","month","by","cat"].includes(id)){F[id]=e.target.value;render()}});
 function adopt(r){const d=r&&r.structuredContent;if(d){take({structuredContent:d});return true}return false}
 async function goMenu(){banner("");
@@ -375,6 +386,15 @@ document.addEventListener("click",async e=>{
   catch(e){ESC={id,err:"Could not send: "+(e&&e.message||"try again")};return render()}}
  if(t.dataset.a==="open"){await say('Open my idea "'+((D.ideas.find(r=>r.id===t.dataset.id)||{}).p||"")+'" (idea id '+t.dataset.id+') and show its full report.'+idNote(),"Asked Claude to open the report");return}
  if(t.dataset.a==="resub"){await say("Resubmit my idea "+((D.ideas.find(r=>r.id===t.dataset.id)||{}).p||"")+idNote(),"Asked Claude to resubmit this idea");return}
+ if(t.dataset.a==="share"){SHARE={id:t.dataset.id,email:"",msg:""};return render()}
+ if(t.id==="shx"){SHARE=null;return render()}
+ if(t.id==="shgo"){
+  const email=(SHARE.email||"").trim();if(!/@cavinkare\.com$/i.test(email)){SHARE.msg="Enter a CavinKare email ending in @cavinkare.com.";return render()}
+  const id=SHARE.id;SHARE={id,email,busy:true,msg:"Sending on Slack..."};render();
+  try{const r=await callTool("share_idea_on_slack",{identityToken:TOKEN,ideaId:id,recipientEmail:email});
+   if(r.isError){SHARE={id,email,err:toolErr(r)};return render()}
+   const j=toolJson(r)||{};SHARE={id,email,done:j.sent?"Sent to "+(j.recipientName||email)+" on Slack.":"Sent."};return render()}
+  catch(e){SHARE={id,email,err:"Could not send: "+(e&&e.message||"try again")};return render()}}
  if(t.dataset.a==="link"){try{await req("ui/open-link",{url:t.dataset.u},4000)}catch(x){window.open(t.dataset.u,"_blank")}return}
  if(t.classList.contains("row")){open=open===t.dataset.id?null:t.dataset.id;render()}
 });
