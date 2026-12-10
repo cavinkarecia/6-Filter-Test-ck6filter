@@ -393,8 +393,8 @@ document.addEventListener("click",async e=>{
   const id=SHARE.id;SHARE={id,email,busy:true,msg:"Sending on Slack..."};render();
   try{const r=await callTool("share_idea_on_slack",{identityToken:TOKEN,ideaId:id,recipientEmail:email});
    if(r.isError){SHARE={id,email,err:toolErr(r)};return render()}
-   const j=toolJson(r)||{};SHARE={id,email,done:j.sent?"Sent to "+(j.recipientName||email)+" on Slack.":"Sent."};return render()}
-  catch(e){SHARE={id,email,err:"Could not send: "+(e&&e.message||"try again")};return render()}}
+   const j=toolJson(r)||{};SHARE={id,email,done:j.sent?"Sent.":"Sent."};return render()}
+  catch(e){SHARE={id,email,err:String(e&&e.message||"Could not send")};return render()}}
  if(t.dataset.a==="link"){try{await req("ui/open-link",{url:t.dataset.u},4000)}catch(x){window.open(t.dataset.u,"_blank")}return}
  if(t.classList.contains("row")){open=open===t.dataset.id?null:t.dataset.id;render()}
 });
