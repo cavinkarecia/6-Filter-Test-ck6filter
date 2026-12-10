@@ -81,7 +81,26 @@ const mon=d=>{if(!d)return"";const t=new Date(d).getTime();return isNaN(t)?Strin
 const tone=s=>s>=14?"g":s>=10?"y":"r";
 const rsText=r=>r.rs>0?(r.rs+" resubmission"+(r.rs===1?"":"s")):"No resubmission";
 const chText=r=>r.rs>0?((r.sc>0?"Score up "+r.sc:r.sc<0?"Score down "+Math.abs(r.sc):"Score unchanged")+" after "+r.rs+" resubmission"+(r.rs===1?"":"s")):"";
-const bhText=r=>r.bh==="awaiting_business_head"?"Waiting for business head":r.bh&&r.bh!=="skill"?"Decided by business head":"Not needed";
+const bhText=r=>{const e=r.esc;if(e){const d=String(e.da||"").slice(0,10);return e.s==="pending"?"Escalated to "+e.to.join(", ")+": waiting":(e.s==="approved"?"Approved by ":"Rejected by ")+e.by+(d?" on "+d:"")}
+ return r.bh==="awaiting_business_head"?"Waiting for business head":r.bh&&r.bh!=="skill"?"Decided by business head":"Not needed"};
+let ESC=null,VIEW=null;
+function escPanel(r){
+ if(!ESC||ESC.id!==r.id)return"";
+ let h='<div class="sec" style="margin-top:8px"><h3>Escalate to the Business Head</h3>';
+ if(ESC.busy)return h+'<div class="mu">'+esc(ESC.msg||"Working...")+'</div></div>';
+ if(ESC.done)return h+'<div>'+esc(ESC.done)+'</div><div class="acts"><button class="btn" id="escx">Close</button></div></div>';
+ if(ESC.err)return h+'<div style="color:var(--ng)">'+esc(ESC.err)+'</div><div class="acts"><button class="btn" id="escx">Close</button></div></div>';
+ h+='<div>Notify '+ESC.heads.map(x=>'<b>'+esc(x.name||x.email)+'</b> ('+esc(x.email)+')').join(" and ")+' on Slack with the proposition, score and verdict? They get Approve and Reject buttons, and the answer shows here in the Logs.</div>'
+  +(ESC.sent?'<div class="mu" style="margin-top:4px">A request was already sent to '+esc(ESC.sent.to.join(", "))+' and nobody has decided yet. Sending again messages them again.</div>':"")
+  +'<div class="bar" style="margin-top:8px"><select id="esf">'+["ALL","F1","F2","F3","F4","F5"].map(f=>'<option'+(ESC.filter===f?" selected":"")+'>'+f+'</option>').join("")+'</select></div>'
+  +'<textarea id="esr" placeholder="Which filter and what evidence do you dispute? (at least 10 characters)" style="width:100%;min-height:64px;border:1px solid var(--bd);border-radius:8px;padding:6px;background:var(--in);color:var(--tx);font:inherit">'+esc(ESC.reason||"")+'</textarea>'
+  +'<div class="mu" style="color:var(--ng)">'+esc(ESC.msg||"")+'</div><div class="acts"><button class="btn p" id="esgo">Notify on Slack</button><button class="btn" id="escx">Cancel</button></div></div>';
+ return h}
+function reportPanel(r){
+ if(!VIEW||VIEW.id!==r.id)return"";
+ if(VIEW.busy)return '<div class="sec" style="margin-top:8px"><div class="mu">Loading the saved report...</div></div>';
+ if(VIEW.err)return '<div class="sec" style="margin-top:8px;color:var(--ng)">'+esc(VIEW.err)+' <button class="btn" id="vclose">Close</button></div>';
+ return '<div class="sec" style="margin-top:8px"><h3>Saved report, version '+esc(VIEW.v)+' <button class="btn" id="vclose" style="float:right">Close</button></h3><pre style="white-space:pre-wrap;word-break:break-word;font:12px/1.5 ui-monospace,Consolas,monospace;margin:0;max-height:420px;overflow:auto">'+esc(VIEW.md||"No report text was saved.")+'</pre></div>'}
 function uniq(k){return [...new Set(D.ideas.map(r=>k(r)).filter(Boolean))].sort()}
 function base(){const q=F.q.toLowerCase();return D.ideas.filter(r=>(F.scope==="all"||(F.scope==="mine"&&r.mine))&&(!F.team||r.team===F.team)&&(!F.by||r.by===F.by)&&(!F.year||mon(r.at).slice(0,4)===F.year)&&(!F.month||mon(r.at)===F.month)&&(!F.cat||r.cat===F.cat)&&(!F.band||BK[bi(pc(r))]===F.band)&&(!q||[r.p,r.by,r.team,r.div,r.cat,r.v].join(" ").toLowerCase().includes(q)))}
 function opts(list,cur,all){return '<option value="">'+all+'</option>'+list.map(x=>'<option'+(x===cur?" selected":"")+' value="'+esc(x)+'">'+esc(x)+'</option>').join("")}
@@ -111,13 +130,15 @@ function logs(){
    const u=D.origin+"/api/skill-ideas?id="+encodeURIComponent(r.id)+"&download=";
    h+='<tr class="det"><td colspan="6"><div><b>Biggest gap:</b> '+esc(r.gap||"none recorded")+'</div>'
     +(r.fs.length?'<div class="mu">'+r.fs.map((s,i)=>"F"+(i+1)+" "+s+"/20").join("  |  ")+'</div>':'')
+    +(r.esc?'<div class="sec" style="margin-top:8px"><b>'+esc(bhText(r))+'</b><div class="mu">Filter: '+esc(r.esc.f||"ALL")+' - '+esc(r.esc.rs||"")+'</div>'+(r.esc.c?'<div style="margin-top:4px">Business Head comment: '+esc(r.esc.c)+'</div>':"")+'</div>':"")
     +(r.trail.length>1?'<div style="margin-top:4px"><b>'+esc(chText(r))+'</b><div class="mu">'+esc(r.trail.join("  ->  "))+'</div></div>':'')
-    +'<div class="acts"><button class="btn p" data-a="open" data-id="'+esc(r.id)+'">Open in chat</button>'
+    +'<div class="acts"><button class="btn p" data-a="view" data-id="'+esc(r.id)+'">View report</button>'
+    +(r.mine&&r.sv&&r.sv!=="GO"&&!(r.esc&&r.esc.s!=="pending")?'<button class="btn" data-a="esc" data-id="'+esc(r.id)+'">'+(r.esc?"Send to Business Head again":"Escalate to Business Head")+'</button>':"")
     +(r.mine?'<button class="btn" data-a="resub" data-id="'+esc(r.id)+'">Resubmit</button>':'')
     +'<button class="btn" data-a="link" data-u="'+esc(u+"output")+'">Output PDF</button>'
     +'<button class="btn" data-a="link" data-u="'+esc(u+"inputs")+'">Inputs PDF</button>'
     +'<button class="btn" data-a="link" data-u="'+esc(u+"inputs-xlsx")+'">Inputs Excel</button></div>'
-    +'<div class="mu" style="margin-top:4px">PDF and Excel open in your browser. If asked, sign in to the platform once.</div></td></tr>';
+    +escPanel(r)+reportPanel(r)+'<div class="mu" style="margin-top:4px">PDF and Excel open in your browser. If asked, sign in to the platform once.</div></td></tr>';
   }
  });
  return h+"</tbody></table>";
@@ -283,8 +304,8 @@ function render(){
  if(keep&&$("q")){const q=$("q");q.focus();q.setSelectionRange(q.value.length,q.value.length)}
  size();
 }
-document.addEventListener("input",e=>{if(e.target.id==="q"){F.q=e.target.value;render()}if(e.target.id==="em")V.email=e.target.value.trim()});
-document.addEventListener("change",e=>{const id=e.target.id;if(id==="steam"){S.team=e.target.value;return render()}if(id==="syear"){S.year=e.target.value;S.month="";S.per="all";return render()}if(id==="smonth"){S.month=e.target.value;S.per="all";return render()}if(id==="year"){F.year=e.target.value;if(F.month&&F.year&&F.month.slice(0,4)!==F.year)F.month="";return render()}if(["scope","team","month","by","cat"].includes(id)){F[id]=e.target.value;render()}});
+document.addEventListener("input",e=>{if(e.target.id==="esr"&&ESC)ESC.reason=e.target.value;if(e.target.id==="q"){F.q=e.target.value;render()}if(e.target.id==="em")V.email=e.target.value.trim()});
+document.addEventListener("change",e=>{const id=e.target.id;if(id==="esf"&&ESC){ESC.filter=e.target.value;return}if(id==="steam"){S.team=e.target.value;return render()}if(id==="syear"){S.year=e.target.value;S.month="";S.per="all";return render()}if(id==="smonth"){S.month=e.target.value;S.per="all";return render()}if(id==="year"){F.year=e.target.value;if(F.month&&F.year&&F.month.slice(0,4)!==F.year)F.month="";return render()}if(["scope","team","month","by","cat"].includes(id)){F[id]=e.target.value;render()}});
 function adopt(r){const d=r&&r.structuredContent;if(d){take({structuredContent:d});return true}return false}
 async function goMenu(){banner("");
  if(TOKEN){try{const r=await callTool("open_home",{identityToken:TOKEN});if(adopt(r))return}catch(e){}}
@@ -330,6 +351,28 @@ document.addEventListener("click",async e=>{
  if(t.dataset.go==="stats"){return goView("stats")}
  if(t.id==="tl"){tab="logs";return render()}if(t.id==="ts"){tab="stats";return render()}
  if(t.dataset.p){pill=t.dataset.p;return render()}
+ if(t.dataset.a==="view"){
+  VIEW={id:t.dataset.id,busy:true};render();
+  try{const r=await callTool("get_idea",{identityToken:TOKEN,ideaId:t.dataset.id});if(r.isError){VIEW={id:t.dataset.id,err:toolErr(r)};return render()}
+   const j=toolJson(r)||{};VIEW={id:t.dataset.id,v:j.version,md:j.reportMarkdown};return render()}
+  catch(e){VIEW=null;render();await say('Open my idea "'+((D.ideas.find(r=>r.id===t.dataset.id)||{}).p||"")+'" (idea id '+t.dataset.id+') and show its full report.'+idNote(),"Asked Claude to open the report");return}}
+ if(t.id==="vclose"){VIEW=null;return render()}
+ if(t.dataset.a==="esc"){
+  ESC={id:t.dataset.id,busy:true,msg:"Finding your Business Head..."};render();
+  try{const r=await callTool("escalate_to_business_head",{identityToken:TOKEN,ideaId:t.dataset.id});
+   if(r.isError){ESC={id:t.dataset.id,err:toolErr(r)};return render()}
+   const j=toolJson(r)||{};ESC={id:t.dataset.id,heads:j.businessHeads||[],sent:j.alreadySent,filter:"ALL",reason:""};return render()}
+  catch(e){ESC=null;render();await say('Escalate to the business head: my idea "'+((D.ideas.find(r=>r.id===t.dataset.id)||{}).p||"")+'" (idea id '+t.dataset.id+').'+idNote(),"Asked Claude to start the escalation");return}}
+ if(t.id==="escx"){ESC=null;return render()}
+ if(t.id==="esgo"){
+  const reason=(ESC.reason||"").trim();if(reason.length<10){ESC.msg="Write at least 10 characters about what you dispute.";return render()}
+  const id=ESC.id,filter=ESC.filter||"ALL",resend=!!ESC.sent;ESC={id,busy:true,msg:"Sending the Slack message..."};render();
+  try{const r=await callTool("escalate_to_business_head",{identityToken:TOKEN,ideaId:id,confirm:true,filter,reason,resend});
+   if(r.isError){ESC={id,err:toolErr(r)};return render()}
+   const j=toolJson(r)||{};const to=(j.sentTo||[]).map(x=>x.name||x.email);
+   const idea=D.ideas.find(x=>x.id===id);if(idea){idea.bh="awaiting_business_head";idea.esc={s:"pending",to,at:new Date().toISOString(),f:filter,rs:reason,by:"",da:null,c:""}}
+   ESC={id,done:"Sent on Slack to "+to.join(", ")+". When they click Approve or Reject, the decision shows here in the Logs."+((j.failed||[]).length?" Could not reach: "+j.failed.map(x=>x.name||x.email).join(", ")+".":"")};return render()}
+  catch(e){ESC={id,err:"Could not send: "+(e&&e.message||"try again")};return render()}}
  if(t.dataset.a==="open"){await say('Open my idea "'+((D.ideas.find(r=>r.id===t.dataset.id)||{}).p||"")+'" (idea id '+t.dataset.id+') and show its full report.'+idNote(),"Asked Claude to open the report");return}
  if(t.dataset.a==="resub"){
   if(TOKEN){banner("Opening the form with your saved answers...");try{const r=await callTool("open_input_form",{identityToken:TOKEN,ideaId:t.dataset.id});
@@ -344,7 +387,8 @@ function req(method,params,ms){return new Promise((ok,no)=>{const id=nid++;pend.
 function note(method,params){parent.postMessage({jsonrpc:"2.0",method,params:params||{}},"*")}
 let TOKEN="",DIRECT=true,HOSTCAPS={};
 const toolText=r=>((r&&r.content)||[]).filter(c=>c.type==="text").map(c=>c.text).join("\n");
-async function callTool(name,args){return req("tools/call",{name,arguments:args||{}},30000)}
+let LASTERR="";
+async function callTool(name,args){try{const r=await req("tools/call",{name,arguments:args||{}},30000);LASTERR="";return r}catch(e){LASTERR=String(e&&e.message||e);throw e}}
 function toolJson(r){try{return JSON.parse(toolText(r))}catch(e){return null}}
 function toolErr(r){const j=toolJson(r);return (j&&j.error)||toolText(r)||"Something went wrong."}
 /* Tell the person what happened, and give a copy box when the chat link does not work. */
@@ -356,7 +400,7 @@ async function say(text,what){
  let ok=false,err="";
  try{await req("ui/message",{role:"user",content:[{type:"text",text}]},8000);ok=true}
  catch(e1){try{await req("ui/message",{role:"user",content:{type:"text",text}},8000);ok=true}catch(e2){err=String(e2&&e2.message||e1&&e1.message||"")}}
- if(ok)banner((what||"Sent to Claude")+". Claude replies below.",text,true);
+ if(ok)banner((what||"Sent to Claude")+". Claude replies below."+(LASTERR?" (The page could not call the platform directly: "+LASTERR+".)":""),text,true);
  else banner("The page could not post to the chat ("+(err||"no reply")+"). Copy this into the chat box and press Enter:",text);
  return ok}
 /* Every message that needs Claude carries the verified identity, so the person is never asked to verify twice in a chat. */
