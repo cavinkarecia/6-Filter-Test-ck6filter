@@ -266,7 +266,7 @@ await rejects(deleteSkillIdeaForWeb(adminU, v1.ideaId), /not found/i);
 // in-chat logs and stats view: same visibility as the platform page, small note for Claude, data for the view
 {
   const { callSkillTool, SKILL_TOOLS } = await import("../lib/skillScreenings.js");
-  assert.ok(SKILL_TOOLS.some((t) => t.name === "open_logs_view" && t._meta?.ui?.resourceUri === "ui://six-filter-test/logs-v20.html"));
+  assert.ok(SKILL_TOOLS.some((t) => t.name === "open_logs_view" && t._meta?.ui?.resourceUri === "ui://six-filter-test/logs-v21.html"));
   for (const who of [users.peer, users.bh, users.admin]) {
     const web = await listSkillIdeasForWeb(who);
     const out = await run(who, "open_logs_view", {});
@@ -284,7 +284,7 @@ await rejects(deleteSkillIdeaForWeb(adminU, v1.ideaId), /not found/i);
   assert.equal(h0.__ui.view, "verify");
   const h1 = await run(sh2, "open_home", { identityToken: ver.identityToken });
   assert.equal(h1.__ui.view, "menu"); assert.ok(h1.__ui.me.name && h1.__ui.me.email, "name and email shown");
-  assert.ok(SKILL_TOOLS.some((t) => t.name === "open_home" && t._meta?.ui?.resourceUri === "ui://six-filter-test/logs-v20.html"));
+  assert.ok(SKILL_TOOLS.some((t) => t.name === "open_home" && t._meta?.ui?.resourceUri === "ui://six-filter-test/logs-v21.html"));
   assert.equal(h1.__ui.token, ver.identityToken, "page gets the session token back, so it never asks again");
   assert.equal(h0.__ui.token, undefined);
   assert.equal((await run(sh2, "open_logs_view", { identityToken: ver.identityToken, view: "logs" })).__ui.token, ver.identityToken);
@@ -431,6 +431,37 @@ await rejects(deleteSkillIdeaForWeb(adminU, v1.ideaId), /not found/i);
     const ok = await hit("POST","/bh-review",{t:t3,d:"NO-GO",comment:"Rejected, the revenue bridge does not hold"}); assert.equal(ok.status,200); assert.match(ok.body,/Rejected/);
     assert.match((await hit("GET",`/bh-review?t=${t3}`)).body,/Already decided/);
   }
+}
+// ---- share an idea on Slack (domain + visibility) ----
+{
+  const { SKILL_TOOLS, parseReportShareFields } = await import("../lib/skillScreenings.js");
+  assert.ok(SKILL_TOOLS.some((t) => t.name === "share_idea_on_slack"));
+  const parsed = parseReportShareFields("SCORE: 62 / 100\nVERDICT: WATCH\nWHY: Gap on margin\nIMPROVE: Fix COGS\n");
+  assert.equal(parsed.score, "62 / 100"); assert.equal(parsed.verdict, "WATCH"); assert.equal(parsed.why, "Gap on margin"); assert.equal(parsed.improve, "Fix COGS");
+  const shared = await run(users.owner, "submit_idea", payload({
+    proposition: "Shareable oil",
+    scores: sc(14,12,12,12,12),
+    total: 62,
+    verdict: "WATCH",
+    idempotencyKey: "share1",
+    reportMarkdown: "SCORE: 62 / 100\nVERDICT: WATCH\nWHY: Margin path is thin\nIMPROVE: Raise net realisation\n",
+  }));
+  await rejects(run(users.owner, "share_idea_on_slack", { ideaId: shared.ideaId, recipientEmail: "friend@gmail.com" }), /@cavinkare\.com/);
+  await rejects(run(users.owner, "share_idea_on_slack", { ideaId: shared.ideaId, recipientEmail: "not-an-email" }), /@cavinkare\.com/);
+  await rejects(run(users.other, "share_idea_on_slack", { ideaId: shared.ideaId, recipientEmail: "colleague@cavinkare.com" }), /not found/);
+  await rejects(run(users.peer, "share_idea_on_slack", { ideaId: shared.ideaId, recipientEmail: "colleague@cavinkare.com" }), /not found/);
+  const beforeShares = slackBodies.length;
+  const okShare = await run(users.lead, "share_idea_on_slack", { ideaId: shared.ideaId, recipientEmail: "Colleague@cavinkare.com" });
+  assert.deepEqual(okShare, { sent: true });
+  assert.equal(slackBodies.length, beforeShares + 1);
+  const shareBody = JSON.stringify(slackBodies.at(-1).blocks);
+  assert.match(shareBody, /Shareable oil/);
+  assert.match(shareBody, /Margin path is thin/);
+  assert.match(shareBody, /Raise net realisation/);
+  assert.match(shareBody, /Shared by/);
+  assert.equal(Object.keys(okShare).join(","), "sent", "share returns Sent only");
+  assert.deepEqual(await run(users.admin, "share_idea_on_slack", { ideaId: shared.ideaId, recipientEmail: "admin.friend@cavinkare.com" }), { sent: true });
+  assert.deepEqual(await run(users.bh, "share_idea_on_slack", { ideaId: shared.ideaId, recipientEmail: "bh.friend@cavinkare.com" }), { sent: true });
 }
 
 globalThis.fetch = realFetch;
