@@ -345,7 +345,7 @@ document.addEventListener("click",async e=>{
   if(TOKEN){try{const r=await callTool("set_my_team",{identityToken:TOKEN,team:v});if(r.isError){$("tmmsg").textContent=toolErr(r);return}
     try{await req("ui/update-model-context",{content:[{type:"text",text:"6 Filters Test: the verified person's team is now "+v+"."}]},6000)}catch(_){}return goMenu()}catch(e){}}
   await say("Set my team: "+v+". Please save it and show the menu."+idNote(),"Asked Claude to save your team");return}
- if(t.dataset.go==="submit"){return showForm(null)}
+ if(t.dataset.go==="submit"){await say("Submit an idea"+idNote(),"Asked Claude to open the input form");return}
  if(t.id==="fback"){FORMV=false;return render()}
  if(t.dataset.go==="logs"){return goView("logs")}
  if(t.dataset.go==="stats"){return goView("stats")}
@@ -374,10 +374,7 @@ document.addEventListener("click",async e=>{
    ESC={id,done:"Sent on Slack to "+to.join(", ")+". When they click Approve or Reject, the decision shows here in the Logs."+((j.failed||[]).length?" Could not reach: "+j.failed.map(x=>x.name||x.email).join(", ")+".":"")};return render()}
   catch(e){ESC={id,err:"Could not send: "+(e&&e.message||"try again")};return render()}}
  if(t.dataset.a==="open"){await say('Open my idea "'+((D.ideas.find(r=>r.id===t.dataset.id)||{}).p||"")+'" (idea id '+t.dataset.id+') and show its full report.'+idNote(),"Asked Claude to open the report");return}
- if(t.dataset.a==="resub"){
-  if(TOKEN){banner("Opening the form with your saved answers...");try{const r=await callTool("open_input_form",{identityToken:TOKEN,ideaId:t.dataset.id});
-   if(r.isError){banner(toolErr(r));return}const f=r.structuredContent&&r.structuredContent.form;if(f&&f.ideaId&&f.values){banner("");return showForm(f)}}catch(e){}}
-  await say('Change the inputs of my idea "'+((D.ideas.find(r=>r.id===t.dataset.id)||{}).p||"")+'" (idea id '+t.dataset.id+') and resubmit it.'+idNote(),"Asked Claude to open the form for this idea");return}
+ if(t.dataset.a==="resub"){await say("Resubmit my idea "+((D.ideas.find(r=>r.id===t.dataset.id)||{}).p||"")+idNote(),"Asked Claude to resubmit this idea");return}
  if(t.dataset.a==="link"){try{await req("ui/open-link",{url:t.dataset.u},4000)}catch(x){window.open(t.dataset.u,"_blank")}return}
  if(t.classList.contains("row")){open=open===t.dataset.id?null:t.dataset.id;render()}
 });
