@@ -67,13 +67,13 @@ td{padding:7px 6px;border-bottom:1px solid var(--bd);vertical-align:top}tr.row{c
 /*FORM_CSS*/
 </style></head><body>
 <div class="top"><div><h1>6 Filters Test: <span id="ttl">Logs</span></h1><div class="sub" id="who">Loading...</div></div>
-<div class="tabs" id="tabs"><button id="tm">Menu</button> <button id="tl" class="on">Logs</button> <button id="ts">Stats</button></div></div>
+<div class="tabs" id="tabs"><button id="tm">Menu</button> <button id="tl" class="on">Logs</button> <button id="tg">Graveyard</button> <button id="ts">Stats</button></div></div>
 <div id="tip"></div>
 <div id="bn"></div>
 <div id="app"><div class="note">Loading your ideas...</div></div>
 <script>
 /*FORM_JS*/
-let D=null,tab="logs",pill="ALL",open=null;const F={q:"",team:"",year:"",month:"",by:"",cat:"",scope:"all",band:""};
+let D=null,tab="logs",pill="ALL",open=null;const F={q:"",team:"",year:"",month:"",by:"",cat:"",scope:"all",band:""};const G={q:"",div:""};
 const $=id=>document.getElementById(id);
 const esc=s=>String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const pc=r=>r.m?Math.round(r.t/r.m*100):0;
@@ -141,6 +141,22 @@ function logs(){
     +'<button class="btn" data-a="link" data-u="'+esc(u+"inputs-xlsx")+'">Inputs Excel</button></div>'
     +escPanel(r)+reportPanel(r)+'<div class="mu" style="margin-top:4px">PDF and Excel open in your browser. If asked, sign in to the platform once.</div></td></tr>';
   }
+ });
+ return h+"</tbody></table>";
+}
+function graveyard(){
+ const q=G.q.toLowerCase();
+ const rows=D.ideas.filter(r=>r.v==="NO-GO"&&(!G.div||r.div===G.div)&&(!q||[r.p,r.cat,r.div,r.ff,r.gap].join(" ").toLowerCase().includes(q)));
+ let h='<div class="bar"><input class="q" id="gq" placeholder="Search NO-GO ideas, category or fatal flaw" value="'+esc(G.q)+'">'
+  +'<select id="gdiv">'+opts(uniq(r=>r.div),G.div,"All divisions")+'</select></div>'
+  +'<div class="mu" style="margin-bottom:8px">'+rows.length+' NO-GO idea'+(rows.length===1?"":"s")+' in the graveyard for what you can see.</div>';
+ if(!rows.length)return h+'<div class="note">No NO-GO ideas match.</div>';
+ h+='<table><thead><tr><th>Fatal flaw</th><th>Proposition</th><th class="hide-s">Division</th><th>Score</th><th class="hide-s">Date</th></tr></thead><tbody>';
+ rows.forEach(r=>{
+  h+='<tr class="row" data-id="'+esc(r.id)+'"><td>'+esc(r.ff||r.gap||"—")+'</td>'
+   +'<td><b>'+esc(r.p||"Untitled idea")+'</b><div class="mu">'+esc(r.cat)+'</div></td>'
+   +'<td class="hide-s">'+esc(r.div)+'</td><td><b>'+pc(r)+'%</b><div class="mu">'+r.t+" / "+r.m+'</div></td>'
+   +'<td class="hide-s mu">'+esc(String(r.at||"").slice(0,10))+'</td></tr>';
  });
  return h+"</tbody></table>";
 }
@@ -238,6 +254,9 @@ function stats(){
   +kp("","Average score",r1(avgS),"Median "+r1(md)+" out of 100",spark(ser.map(z=>avgOf(z.l.map(q=>q.s)))),1)+'</div>';
  h+='<div class="grid2"><div class="sec you"><h3>Insights for you</h3><ul class="ins">'+(st.you||[]).map(t=>"<li>"+esc(t)+"</li>").join("")+'</ul></div>'
   +((st.reality||[]).length?'<div class="sec rc"><h3>Reality check</h3><ul class="ins">'+st.reality.map(t=>"<li>"+esc(t)+"</li>").join("")+'</ul></div>':"")+'</div>';
+ const tf=st.topFatalFlaws||{quarter:"",items:[]};
+ h+='<div class="sec"><h3>Top fatal flaws this quarter'+(tf.quarter?" ("+esc(tf.quarter)+")":"")+'</h3>'
+  +(tf.items&&tf.items.length?'<ul class="lst">'+tf.items.map(x=>'<li><span class="nm">'+esc(x.phrase)+'</span><span class="sc">'+x.n+'</span></li>').join("")+'</ul>':'<div class="note">No NO-GO fatal flaws recorded this quarter yet.</div>')+'</div>';
  h+='<div class="mu" style="margin:-4px 0 10px">The two boxes above use every idea you can see. The numbers and charts below follow the period and team you picked.</div>';
  const bc=Array(6).fill(0);cur.forEach(x=>bc[bi(x.s)]++);
  h+='<div class="sec"><h3>Score distribution</h3><div class="cap">Where the '+cur.length+' idea'+(cur.length===1?"":"s")+' fall. Click a band to see those ideas in Logs. These bands only describe the dashboard; they are not verdicts.</div>'
@@ -298,15 +317,16 @@ function render(){
  if(D.view==="verify"){$("ttl").textContent="Verify your email";$("who").textContent="";$("app").innerHTML=verifyHtml();return size()}
  if(D.view==="menu"){$("ttl").textContent="Menu";$("who").textContent="";$("app").innerHTML=menuHtml();return size()}
  $("who").textContent=D.me.name?(D.me.name+(D.me.team?" - "+D.me.team:"")+(D.me.canSeeAll?" - sees all ideas":"")+(D.me.verified?"":" - not verified by Slack code")):"";
- $("ttl").textContent=tab==="logs"?"Logs":"Stats";
- $("tl").className=tab==="logs"?"on":"";$("ts").className=tab==="stats"?"on":"";
- const keep=document.activeElement&&document.activeElement.id==="q";
- $("app").innerHTML=tab==="logs"?logs():stats();
- if(keep&&$("q")){const q=$("q");q.focus();q.setSelectionRange(q.value.length,q.value.length)}
+ $("ttl").textContent=tab==="logs"?"Logs":tab==="graveyard"?"Graveyard":"Stats";
+ $("tl").className=tab==="logs"?"on":"";$("tg").className=tab==="graveyard"?"on":"";$("ts").className=tab==="stats"?"on":"";
+ const keep=document.activeElement&&(document.activeElement.id==="q"||document.activeElement.id==="gq");
+ const keepId=keep?document.activeElement.id:"";
+ $("app").innerHTML=tab==="logs"?logs():tab==="graveyard"?graveyard():stats();
+ if(keepId&&$(keepId)){const q=$(keepId);q.focus();q.setSelectionRange(q.value.length,q.value.length)}
  size();
 }
-document.addEventListener("input",e=>{if(e.target.id==="esr"&&ESC)ESC.reason=e.target.value;if(e.target.id==="q"){F.q=e.target.value;render()}if(e.target.id==="em")V.email=e.target.value.trim()});
-document.addEventListener("change",e=>{const id=e.target.id;if(id==="esf"&&ESC){ESC.filter=e.target.value;return}if(id==="steam"){S.team=e.target.value;return render()}if(id==="syear"){S.year=e.target.value;S.month="";S.per="all";return render()}if(id==="smonth"){S.month=e.target.value;S.per="all";return render()}if(id==="year"){F.year=e.target.value;if(F.month&&F.year&&F.month.slice(0,4)!==F.year)F.month="";return render()}if(["scope","team","month","by","cat"].includes(id)){F[id]=e.target.value;render()}});
+document.addEventListener("input",e=>{if(e.target.id==="esr"&&ESC)ESC.reason=e.target.value;if(e.target.id==="q"){F.q=e.target.value;render()}if(e.target.id==="gq"){G.q=e.target.value;render()}if(e.target.id==="em")V.email=e.target.value.trim()});
+document.addEventListener("change",e=>{const id=e.target.id;if(id==="esf"&&ESC){ESC.filter=e.target.value;return}if(id==="gdiv"){G.div=e.target.value;return render()}if(id==="steam"){S.team=e.target.value;return render()}if(id==="syear"){S.year=e.target.value;S.month="";S.per="all";return render()}if(id==="smonth"){S.month=e.target.value;S.per="all";return render()}if(id==="year"){F.year=e.target.value;if(F.month&&F.year&&F.month.slice(0,4)!==F.year)F.month="";return render()}if(["scope","team","month","by","cat"].includes(id)){F[id]=e.target.value;render()}});
 function adopt(r){const d=r&&r.structuredContent;if(d){take({structuredContent:d});return true}return false}
 async function goMenu(){banner("");
  if(TOKEN){try{const r=await callTool("open_home",{identityToken:TOKEN});if(adopt(r))return}catch(e){}}
@@ -350,7 +370,7 @@ document.addEventListener("click",async e=>{
  if(t.id==="fback"){FORMV=false;return render()}
  if(t.dataset.go==="logs"){return goView("logs")}
  if(t.dataset.go==="stats"){return goView("stats")}
- if(t.id==="tl"){tab="logs";return render()}if(t.id==="ts"){tab="stats";return render()}
+ if(t.id==="tl"){tab="logs";return render()}if(t.id==="tg"){tab="graveyard";return render()}if(t.id==="ts"){tab="stats";return render()}
  if(t.dataset.p){pill=t.dataset.p;return render()}
  if(t.dataset.a==="view"){
   VIEW={id:t.dataset.id,busy:true};render();
