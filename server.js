@@ -15,6 +15,7 @@ import { installHttpPerformance } from "./lib/httpPerformance.js";
 import { handleMcpHttp } from "./lib/mcpHttp.js";
 import { handleBhReview } from "./lib/bhReview.js";
 import { serveBulkTemplate } from "./lib/serveBulkTemplate.js";
+import { startMonthlyDigestScheduler } from "./lib/monthlyDigest.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DIST = path.join(__dirname, "dist");
@@ -96,6 +97,12 @@ initDb()
         console.log(`[primus] llm providers ${rows.join(" ")}`);
       } catch (e) {
         console.warn(`[primus] provider status log failed: ${e.message}`);
+      }
+      try {
+        startMonthlyDigestScheduler();
+        console.log("[primus] monthly digest scheduler started (hourly IST check)");
+      } catch (e) {
+        console.warn(`[primus] digest scheduler failed: ${e.message}`);
       }
     });
   })
