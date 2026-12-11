@@ -1,6 +1,14 @@
 -- Locked internal research store (evidence + catalogue).
--- App role: SELECT only. Writes only via seed role + seed GUC.
--- Applied by lib/internalEvidence.js ensureInternalEvidenceSchema / seed script.
+-- Run ONLY with migration/owner credentials (npm run seed:internal-evidence),
+-- never from the app request path.
+--
+-- Model:
+--   1. Tables are OWNED BY role sf_internal_seed (NOLOGIN).
+--   2. The login/app role gets SELECT only (REVOKE INSERT/UPDATE/DELETE/TRUNCATE).
+--   3. Seed exception: SET ROLE sf_internal_seed + SET app.internal_evidence_seed = 'on'
+--      (see lib/internalEvidence.js withSeedSession). Triggers still refuse UPDATE/DELETE/TRUNCATE.
+--
+-- If the app stayed table owner, REVOKE would be a no-op for that role — ownership transfer is required.
 
 CREATE TABLE IF NOT EXISTS sf_internal_evidence (
   evidence_id TEXT PRIMARY KEY,
@@ -68,29 +76,17 @@ CREATE INDEX IF NOT EXISTS sf_internal_evidence_name_idx ON sf_internal_evidence
 CREATE INDEX IF NOT EXISTS sf_internal_catalogue_name_idx ON sf_internal_catalogue (lower(study_name));
 CREATE INDEX IF NOT EXISTS sf_internal_catalogue_brand_idx ON sf_internal_catalogue (lower(brand));
 
--- Seed gate: INSERT allowed only when app.internal_evidence_seed = 'on'.
--- UPDATE / DELETE / TRUNCATE always refused (even during seed — never edit in place).
+-- Seed gate: INSERT only when app.internal_evidence_seed = 'on'.
+-- UPDATE / DELETE always refused (never edit in place, even during seed).
 CREATE OR REPLACE FUNCTION sf_internal_research_block_mutate() RETURNS trigger AS $f$
 BEGIN
   IF TG_OP = 'UPDATE' OR TG_OP = 'DELETE' THEN
     RAISE EXCEPTION '% is locked: rows cannot be updated or deleted. Ship a new reviewed seed file.', TG_TABLE_NAME;
   END IF;
   IF TG_OP = 'INSERT' AND current_setting('app.internal_evidence_seed', true) IS DISTINCT FROM 'on' THEN
-    RAISE EXCEPTION '% is locked: INSERT only via seed script (migration role + seed gate).', TG_TABLE_NAME;
+    RAISE EXCEPTION '% is locked: INSERT only via seed script (sf_internal_seed + seed gate).', TG_TABLE_NAME;
   END IF;
   RETURN NEW;
-END;
-$f$ LANGUAGE plpgsql;
-
-CREATE OR REPLACE FUNCTION sf_internal_research_block_truncate() RETURNS event_trigger AS $f$
-DECLARE
-  obj record;
-BEGIN
-  FOR obj IN SELECT * FROM pg_event_trigger_ddl_commands() LOOP
-    IF obj.object_identity ~* 'sf_internal_(evidence|catalogue|evidence_version)' THEN
-      RAISE EXCEPTION 'sf_internal_* tables cannot be truncated or dropped by DDL from the app.';
-    END IF;
-  END LOOP;
 END;
 $f$ LANGUAGE plpgsql;
 
@@ -129,28 +125,35 @@ BEGIN
 END
 $do$;
 
--- App role: SELECT only. Seed role owns write path.
+-- Migration role: create seed owner, transfer ownership, REVOKE writes from the login/app role.
 DO $do$
+DECLARE
+  app_role text := current_user;
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'sf_internal_seed') THEN
     CREATE ROLE sf_internal_seed NOLOGIN;
   END IF;
-EXCEPTION WHEN insufficient_privilege THEN
-  RAISE NOTICE 'Could not create sf_internal_seed role (continuing; triggers still lock writes).';
-END
-$do$;
 
-DO $do$
-BEGIN
-  -- Table owner keeps rights; PUBLIC and typical app aliases lose writes.
-  REVOKE ALL ON TABLE sf_internal_evidence, sf_internal_catalogue, sf_internal_evidence_version FROM PUBLIC;
-  GRANT SELECT ON TABLE sf_internal_evidence, sf_internal_catalogue, sf_internal_evidence_version TO PUBLIC;
-  GRANT sf_internal_seed TO CURRENT_USER;
+  -- Login role may SET ROLE to seed during npm run seed:internal-evidence only.
+  EXECUTE format('GRANT %I TO %I', 'sf_internal_seed', app_role);
+
   ALTER TABLE sf_internal_evidence OWNER TO sf_internal_seed;
   ALTER TABLE sf_internal_catalogue OWNER TO sf_internal_seed;
   ALTER TABLE sf_internal_evidence_version OWNER TO sf_internal_seed;
-  -- CURRENT_USER (app) retains SELECT via PUBLIC; writes require SET ROLE sf_internal_seed + seed GUC.
-EXCEPTION WHEN OTHERS THEN
-  RAISE NOTICE 'REVOKE/OWNER step skipped: %', SQLERRM;
+
+  -- Functions used by triggers should be owned by seed so they stay privileged with tables.
+  ALTER FUNCTION sf_internal_research_block_mutate() OWNER TO sf_internal_seed;
+  ALTER FUNCTION sf_internal_block_truncate_stmt() OWNER TO sf_internal_seed;
+
+  REVOKE ALL ON TABLE sf_internal_evidence, sf_internal_catalogue, sf_internal_evidence_version FROM PUBLIC;
+  EXECUTE format(
+    'REVOKE ALL ON TABLE sf_internal_evidence, sf_internal_catalogue, sf_internal_evidence_version FROM %I',
+    app_role
+  );
+  GRANT SELECT ON TABLE sf_internal_evidence, sf_internal_catalogue, sf_internal_evidence_version TO PUBLIC;
+  EXECUTE format(
+    'GRANT SELECT ON TABLE sf_internal_evidence, sf_internal_catalogue, sf_internal_evidence_version TO %I',
+    app_role
+  );
 END
 $do$;

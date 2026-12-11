@@ -15,11 +15,12 @@ process.env.DATABASE_URL = url;
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const { initDb, query } = await import("../lib/db.js");
 const {
-  ensureInternalEvidenceSchema,
+  migrateInternalEvidenceSchema,
   seedInternalEvidence,
   getInternalEvidence,
   assertNoBannedFields,
   BANNED_OUTPUT_KEYS,
+  BANNED_OUTPUT_KEYS_REQUIRED,
   EVIDENCE_SEED_PATH,
   CATALOGUE_SEED_PATH,
   INTERNAL_TABLES,
@@ -30,17 +31,17 @@ const { LOGS_URI } = await import("../lib/skillLogsView.js");
 
 await initDb();
 for (const t of INTERNAL_TABLES) await query(`DROP TABLE IF EXISTS ${t} CASCADE`);
-await ensureInternalEvidenceSchema();
+await migrateInternalEvidenceSchema();
 
 assert.equal(INPUT_FORM_URI, "ui://six-filter-test/input-form-v25.html");
 assert.equal(LOGS_URI, "ui://six-filter-test/logs-v25.html");
 
 // 1. Seeding twice: counts unchanged, no extra version row
-const s1 = await seedInternalEvidence({ loadedBy: "test" });
+const s1 = await seedInternalEvidence({ loadedBy: "test", migrate: true });
 assert.ok(s1.evidenceInserted >= 80, String(s1.evidenceInserted));
 assert.ok(s1.catalogueInserted >= 400, String(s1.catalogueInserted));
 assert.equal(s1.version, 1);
-const s2 = await seedInternalEvidence({ loadedBy: "test" });
+const s2 = await seedInternalEvidence({ loadedBy: "test", migrate: true });
 assert.equal(s2.evidenceInserted, 0);
 assert.equal(s2.catalogueInserted, 0);
 assert.equal(s2.evidenceTotal, s1.evidenceTotal);
@@ -48,6 +49,21 @@ assert.equal(s2.catalogueTotal, s1.catalogueTotal);
 assert.equal(s2.version, 1);
 const verCount = (await query(`SELECT COUNT(*)::int n FROM sf_internal_evidence_version`))[0].n;
 assert.equal(verCount, 1, "idempotent re-seed adds no version row");
+
+// Ownership: tables must not be owned by the app login role
+const owners = await query(
+  `SELECT c.relname AS table, r.rolname AS owner
+   FROM pg_class c JOIN pg_roles r ON r.oid = c.relowner
+   WHERE c.relname = ANY($1::text[])`,
+  [INTERNAL_TABLES]
+);
+assert.ok(owners.every((o) => o.owner === "sf_internal_seed"), JSON.stringify(owners));
+
+// Required banned-column checklist
+for (const k of BANNED_OUTPUT_KEYS_REQUIRED) {
+  assert.ok(BANNED_OUTPUT_KEYS.includes(k), "missing banned key " + k);
+}
+
 
 // 2. INSERT/UPDATE/DELETE/TRUNCATE fail from app role (no seed gate)
 await assert.rejects(
@@ -104,6 +120,10 @@ assert.ok(hit.pastStudies.length >= 1);
 assert.ok(hit.pastStudies.length <= 10);
 assert.match(hit.note, /Backup source only/);
 assertNoBannedFields(hit);
+for (const k of BANNED_OUTPUT_KEYS_REQUIRED) {
+  assert.ok(BANNED_OUTPUT_KEYS.includes(k), "BANNED_OUTPUT_KEYS missing " + k);
+  assert.doesNotMatch(JSON.stringify(hit), new RegExp(`"${k}"\\s*:`), "banned key leaked: " + k);
+}
 for (const k of BANNED_OUTPUT_KEYS) assert.doesNotMatch(JSON.stringify(hit), new RegExp(`"${k}"\\s*:`));
 
 const hit2 = await getInternalEvidence({ category: "Hair Colour" });
