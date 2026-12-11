@@ -9,6 +9,7 @@
     "preview": "vite preview",
     "start": "node server.js",
     "seed-user": "node scripts/seedUser.js",
+    "seed:internal-evidence": "node scripts/seedInternalEvidence.mjs",
     "set-role": "node scripts/setRole.mjs",
     "issue-login-code": "node scripts/issueLoginCode.mjs",
     "check:locks": "node scripts/checkNoDuplicateThresholds.mjs && node scripts/checkDivisionFloorsLocked.mjs",
