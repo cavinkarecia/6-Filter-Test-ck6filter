@@ -12,8 +12,8 @@ import {
 import { LOGS_HTML, LOGS_URI } from "../lib/skillLogsView.js";
 import { INPUT_FORM_URI } from "../lib/skillInputForm.js";
 
-assert.equal(INPUT_FORM_URI, "ui://six-filter-test/input-form-v22.html");
-assert.equal(LOGS_URI, "ui://six-filter-test/logs-v22.html");
+assert.equal(INPUT_FORM_URI, "ui://six-filter-test/input-form-v25.html");
+assert.equal(LOGS_URI, "ui://six-filter-test/logs-v25.html");
 assert.match(LOGS_HTML, /Download bulk template/);
 assert.match(LOGS_HTML, /ui\/open-link/);
 assert.match(LOGS_HTML, /\/templates\/6-filter-test-bulk-template\.xlsx/);
