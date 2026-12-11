@@ -83,7 +83,7 @@ const rsText=r=>r.rs>0?(r.rs+" resubmission"+(r.rs===1?"":"s")):"No resubmission
 const chText=r=>r.rs>0?((r.sc>0?"Score up "+r.sc:r.sc<0?"Score down "+Math.abs(r.sc):"Score unchanged")+" after "+r.rs+" resubmission"+(r.rs===1?"":"s")):"";
 const bhText=r=>{const e=r.esc;if(e){const d=String(e.da||"").slice(0,10);return e.s==="pending"?"Escalated to "+e.to.join(", ")+": waiting":(e.s==="approved"?"Approved by ":"Rejected by ")+e.by+(d?" on "+d:"")}
  return r.bh==="awaiting_business_head"?"Waiting for business head":r.bh&&r.bh!=="skill"?"Decided by business head":"Not needed"};
-let ESC=null,VIEW=null;
+let ESC=null,VIEW=null,FINAL=null;
 function escPanel(r){
  if(!ESC||ESC.id!==r.id)return"";
  let h='<div class="sec" style="margin-top:8px"><h3>Escalate to the Business Head</h3>';
@@ -95,6 +95,16 @@ function escPanel(r){
   +'<div class="bar" style="margin-top:8px"><select id="esf">'+["ALL","F1","F2","F3","F4","F5"].map(f=>'<option'+(ESC.filter===f?" selected":"")+'>'+f+'</option>').join("")+'</select></div>'
   +'<textarea id="esr" placeholder="Which filter and what evidence do you dispute? (at least 10 characters)" style="width:100%;min-height:64px;border:1px solid var(--bd);border-radius:8px;padding:6px;background:var(--in);color:var(--tx);font:inherit">'+esc(ESC.reason||"")+'</textarea>'
   +'<div class="mu" style="color:var(--ng)">'+esc(ESC.msg||"")+'</div><div class="acts"><button class="btn p" id="esgo">Notify on Slack</button><button class="btn" id="escx">Cancel</button></div></div>';
+ return h}
+function finalPanel(r){
+ if(!FINAL||FINAL.id!==r.id)return"";
+ let h='<div class="sec" style="margin-top:8px"><h3>Send Filter 6 report to the Business Head</h3>';
+ if(FINAL.busy)return h+'<div class="mu">'+esc(FINAL.msg||"Working...")+'</div></div>';
+ if(FINAL.done)return h+'<div>'+esc(FINAL.done)+'</div><div class="acts"><button class="btn" id="fax">Close</button></div></div>';
+ if(FINAL.err)return h+'<div style="color:var(--ng)">'+esc(FINAL.err)+'</div><div class="acts"><button class="btn" id="fax">Close</button></div></div>';
+ h+='<div>Notify '+FINAL.heads.map(x=>'<b>'+esc(x.name||x.email)+'</b> ('+esc(x.email)+')').join(" and ")+' on Slack with the Filter 6 PASS report? They get Approve and Reject buttons. The decision shows here.</div>'
+  +(FINAL.sent?'<div class="mu" style="margin-top:4px">A final approval request is already Pending. Sending again replaces it and messages them again.</div>':"")
+  +'<div class="acts" style="margin-top:8px"><button class="btn p" id="fago">Notify on Slack</button><button class="btn" id="fax">Cancel</button></div></div>';
  return h}
 function reportPanel(r){
  if(!VIEW||VIEW.id!==r.id)return"";
@@ -135,11 +145,13 @@ function logs(){
     +(r.trail.length>1?'<div style="margin-top:4px"><b>'+esc(chText(r))+'</b><div class="mu">'+esc(r.trail.join("  ->  "))+'</div></div>':'')
     +'<div class="acts"><button class="btn p" data-a="view" data-id="'+esc(r.id)+'">View report</button>'
     +(r.mine&&r.sv&&r.sv!=="GO"&&!(r.esc&&r.esc.s!=="pending")?'<button class="btn" data-a="esc" data-id="'+esc(r.id)+'">'+(r.esc?"Send to Business Head again":"Escalate to Business Head")+'</button>':"")
+    +((r.mine||(D.me&&D.me.canSeeAll))&&r.f6p?'<button class="btn" data-a="final" data-id="'+esc(r.id)+'">'+(r.fa&&r.fa.s==="Pending"?"Send to Business Head again":"Send to Business Head")+'</button>':"")
     +(r.mine?'<button class="btn" data-a="resub" data-id="'+esc(r.id)+'">Resubmit</button>':'')
     +'<button class="btn" data-a="link" data-u="'+esc(u+"output")+'">Output PDF</button>'
     +'<button class="btn" data-a="link" data-u="'+esc(u+"inputs")+'">Inputs PDF</button>'
     +'<button class="btn" data-a="link" data-u="'+esc(u+"inputs-xlsx")+'">Inputs Excel</button></div>'
-    +escPanel(r)+reportPanel(r)+'<div class="mu" style="margin-top:4px">PDF and Excel open in your browser. If asked, sign in to the platform once.</div></td></tr>';
+    +(r.fa?'<div class="sec" style="margin-top:8px"><b>Final approval: '+esc(r.fa.s)+'</b>'+(r.fa.by?' · '+esc(r.fa.by):"")+(r.fa.at?' · '+esc(String(r.fa.at).slice(0,10)):"")+(r.fa.c?'<div class="mu" style="margin-top:4px">'+esc(r.fa.c)+'</div>':"")+'</div>':"")
+    +escPanel(r)+finalPanel(r)+reportPanel(r)+'<div class="mu" style="margin-top:4px">PDF and Excel open in your browser. If asked, sign in to the platform once.</div></td></tr>';
   }
  });
  return h+"</tbody></table>";
@@ -374,6 +386,21 @@ document.addEventListener("click",async e=>{
    const idea=D.ideas.find(x=>x.id===id);if(idea){idea.bh="awaiting_business_head";idea.esc={s:"pending",to,at:new Date().toISOString(),f:filter,rs:reason,by:"",da:null,c:""}}
    ESC={id,done:"Sent on Slack to "+to.join(", ")+". When they click Approve or Reject, the decision shows here in the Logs."+((j.failed||[]).length?" Could not reach: "+j.failed.map(x=>x.name||x.email).join(", ")+".":"")};return render()}
   catch(e){ESC={id,err:"Could not send: "+(e&&e.message||"try again")};return render()}}
+ if(t.dataset.a==="final"){
+  FINAL={id:t.dataset.id,busy:true,msg:"Finding your Business Head..."};render();
+  try{const r=await callTool("send_final_report_to_business_head",{identityToken:TOKEN,ideaId:t.dataset.id});
+   if(r.isError){FINAL={id:t.dataset.id,err:toolErr(r)};return render()}
+   const j=toolJson(r)||{};FINAL={id:t.dataset.id,heads:j.businessHeads||[],sent:j.alreadySent};return render()}
+  catch(e){FINAL=null;render();await say('Send the Filter 6 final report to the business head for my idea "'+((D.ideas.find(r=>r.id===t.dataset.id)||{}).p||"")+'" (idea id '+t.dataset.id+').'+idNote(),"Asked Claude to start final approval");return}}
+ if(t.id==="fax"){FINAL=null;return render()}
+ if(t.id==="fago"){
+  const id=FINAL.id,resend=!!FINAL.sent;FINAL={id,busy:true,msg:"Sending the Slack message..."};render();
+  try{const r=await callTool("send_final_report_to_business_head",{identityToken:TOKEN,ideaId:id,confirm:true,resend});
+   if(r.isError){FINAL={id,err:toolErr(r)};return render()}
+   const j=toolJson(r)||{};const to=(j.sentTo||[]).map(x=>x.name||x.email);
+   const idea=D.ideas.find(x=>x.id===id);if(idea){idea.fa={s:"Pending",by:to[0]||"",c:"",at:new Date().toISOString()}}
+   FINAL={id,done:"Sent on Slack to "+to.join(", ")+". When they click Approve or Reject, the decision shows here in the Logs."+((j.failed||[]).length?" Could not reach: "+j.failed.map(x=>x.name||x.email).join(", ")+".":"")};return render()}
+  catch(e){FINAL={id,err:"Could not send: "+(e&&e.message||"try again")};return render()}}
  if(t.dataset.a==="open"){await say('Open my idea "'+((D.ideas.find(r=>r.id===t.dataset.id)||{}).p||"")+'" (idea id '+t.dataset.id+') and show its full report.'+idNote(),"Asked Claude to open the report");return}
  if(t.dataset.a==="resub"){await say("Resubmit my idea "+((D.ideas.find(r=>r.id===t.dataset.id)||{}).p||"")+idNote(),"Asked Claude to resubmit this idea");return}
  if(t.dataset.a==="link"){try{await req("ui/open-link",{url:t.dataset.u},4000)}catch(x){window.open(t.dataset.u,"_blank")}return}

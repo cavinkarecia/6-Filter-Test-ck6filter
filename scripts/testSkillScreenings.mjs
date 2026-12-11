@@ -11,7 +11,7 @@ process.env.SESSION_SECRET ||= "test-secret-test-secret-test-secret";
 const { initDb, query } = await import("../lib/db.js");
 const { callSkillTool } = await import("../lib/skillScreenings.js");
 await initDb();
-for (const t of ["sf_filter6","sf_escalation","sf_decision","sf_idea_version","sf_idea_audit","sf_idea","sf_team_choice"]) await query(`DROP TABLE IF EXISTS ${t}`);
+for (const t of ["sf_final_approval","sf_filter6","sf_escalation","sf_decision","sf_idea_version","sf_idea_audit","sf_idea","sf_team_choice"]) await query(`DROP TABLE IF EXISTS ${t}`);
 await query(`DELETE FROM org_roster`); await query(`DELETE FROM business_head_teams`); await query(`DELETE FROM users WHERE email LIKE '%@t.test' OR email IN ('ingersal@cavinkare.com','harshini.c@cavinkare.com','sanjai.s@cavinkare.com','kavitha.k@cavinkare.com','navin.d@cavinkare.com')`);
 const U = (id, name, role, team) => ({ id, name, email: `${id}@t.test`, role, team });
 const users = {
@@ -266,7 +266,7 @@ await rejects(deleteSkillIdeaForWeb(adminU, v1.ideaId), /not found/i);
 // in-chat logs and stats view: same visibility as the platform page, small note for Claude, data for the view
 {
   const { callSkillTool, SKILL_TOOLS } = await import("../lib/skillScreenings.js");
-  assert.ok(SKILL_TOOLS.some((t) => t.name === "open_logs_view" && t._meta?.ui?.resourceUri === "ui://six-filter-test/logs-v22.html"));
+  assert.ok(SKILL_TOOLS.some((t) => t.name === "open_logs_view" && t._meta?.ui?.resourceUri === "ui://six-filter-test/logs-v24.html"));
   for (const who of [users.peer, users.bh, users.admin]) {
     const web = await listSkillIdeasForWeb(who);
     const out = await run(who, "open_logs_view", {});
@@ -284,7 +284,7 @@ await rejects(deleteSkillIdeaForWeb(adminU, v1.ideaId), /not found/i);
   assert.equal(h0.__ui.view, "verify");
   const h1 = await run(sh2, "open_home", { identityToken: ver.identityToken });
   assert.equal(h1.__ui.view, "menu"); assert.ok(h1.__ui.me.name && h1.__ui.me.email, "name and email shown");
-  assert.ok(SKILL_TOOLS.some((t) => t.name === "open_home" && t._meta?.ui?.resourceUri === "ui://six-filter-test/logs-v22.html"));
+  assert.ok(SKILL_TOOLS.some((t) => t.name === "open_home" && t._meta?.ui?.resourceUri === "ui://six-filter-test/logs-v24.html"));
   assert.equal(h1.__ui.token, ver.identityToken, "page gets the session token back, so it never asks again");
   assert.equal(h0.__ui.token, undefined);
   assert.equal((await run(sh2, "open_logs_view", { identityToken: ver.identityToken, view: "logs" })).__ui.token, ver.identityToken);
@@ -431,6 +431,102 @@ await rejects(deleteSkillIdeaForWeb(adminU, v1.ideaId), /not found/i);
     const ok = await hit("POST","/bh-review",{t:t3,d:"NO-GO",comment:"Rejected, the revenue bridge does not hold"}); assert.equal(ok.status,200); assert.match(ok.body,/Rejected/);
     assert.match((await hit("GET",`/bh-review?t=${t3}`)).body,/Already decided/);
   }
+}
+
+// ---- final approval after Filter 6 PASS (Slack + /final-review; no scoring) ----
+{
+  const { decideFinalApproval, finalApprovalForToken, summarizeFilter6Payload } = await import("../lib/finalApproval.js");
+  const { handleFinalReview } = await import("../lib/finalReview.js");
+  const { EventEmitter } = await import("node:events");
+  const hit = async (method, path, form) => {
+    const req = new EventEmitter(); req.method = method; req.url = path;
+    const out = { status: 0, body: "", headers: {}, setHeader(k, v) { this.headers[k] = v; }, end(b) { this.body = String(b || ""); } };
+    const p = handleFinalReview(req, Object.defineProperty(out, "statusCode", { set(v) { out.status = v; }, get() { return out.status; } }));
+    if (form) { req.emit("data", new URLSearchParams(form).toString()); }
+    req.emit("end"); const handled = await p; return { handled, ...out };
+  };
+  const sum = summarizeFilter6Payload({
+    tests: [{ name: "Lab", result: "Pass" }, { name: "Consumer", result: "Pass" }, { name: "Pack", result: "Pass" }],
+    values: [{ name: "size", status: "VERIFIED" }, { name: "claim", status: "NOT EVIDENCED" }, { name: "price", status: "CONTRADICTED" }],
+    finalReview: "Ready for launch after evidence review.",
+  });
+  assert.equal(sum.counts.VERIFIED, 1); assert.equal(sum.counts.CONTRADICTED, 1); assert.equal(sum.counts["NOT EVIDENCED"], 1);
+
+  const failIdea = await run(users.owner, "submit_idea", payload({ proposition: "Final fail gate", scores: sc(14,14,14,14,14), total: 70, verdict: "GO", idempotencyKey: "fa0" }));
+  await run(users.owner, "submit_filter6", { ideaId: failIdea.ideaId, verdict: "FAIL", payload: { tests: [] }, skillVersion: "t1" });
+  await rejects(run(users.owner, "send_final_report_to_business_head", { ideaId: failIdea.ideaId }), /PASS/);
+
+  const passIdea = await run(users.owner, "submit_idea", payload({ proposition: "Final pass idea", scores: sc(14,14,14,14,14), total: 70, verdict: "GO", idempotencyKey: "fa1" }));
+  await rejects(run(users.owner, "send_final_report_to_business_head", { ideaId: passIdea.ideaId }), /PASS/);
+  await run(users.owner, "submit_filter6", {
+    ideaId: passIdea.ideaId,
+    verdict: "PASS",
+    payload: {
+      tests: [{ name: "Lab", result: "Pass" }, { name: "Consumer", result: "Borderline" }, { name: "Pack", result: "Pass" }],
+      values: [{ name: "claim", status: "VERIFIED" }, { name: "price", status: "NOT EVIDENCED" }],
+      finalReview: "Evidence holds for a controlled launch.",
+    },
+    skillVersion: "t1",
+  });
+  await rejects(run(users.peer, "send_final_report_to_business_head", { ideaId: passIdea.ideaId }), /not found|own ideas/);
+  const pre = await run(users.owner, "send_final_report_to_business_head", { ideaId: passIdea.ideaId });
+  assert.equal(pre.needsConfirmation, true); assert.equal(pre.businessHeads[0].email, "bh@t.test");
+  const before = slackBodies.length;
+  const sent = await run(users.owner, "send_final_report_to_business_head", { ideaId: passIdea.ideaId, confirm: true });
+  assert.equal(sent.recorded, true); assert.equal(sent.sentTo[0].email, "bh@t.test"); assert.ok(slackBodies.length > before);
+  const body = slackBodies.at(-1); const btns = body.blocks.find((b) => b.type === "actions").elements;
+  assert.deepEqual(btns.map((b) => b.text.text), ["Approve", "Reject"]);
+  assert.match(btns[0].url, /\/final-review\?t=[a-f0-9]{48}&d=APPROVE$/);
+  assert.match(btns[1].url, /&d=REJECT$/);
+  assert.match(JSON.stringify(body.blocks), /Final pass idea/);
+  assert.match(JSON.stringify(body.blocks), /VERIFIED/);
+  const tok = new URL(btns[0].url).searchParams.get("t");
+  const g1 = await run(users.owner, "get_idea", { ideaId: passIdea.ideaId });
+  assert.equal(g1.finalApproval.status, "Pending"); assert.ok(g1.finalApproval.by);
+  const web = (await listSkillIdeasForWeb(users.owner)).find((r) => r.ideaId === passIdea.ideaId);
+  assert.equal(web.filter6Pass, true); assert.equal(web.finalApproval.status, "Pending");
+  await rejects(run(users.owner, "send_final_report_to_business_head", { ideaId: passIdea.ideaId, confirm: true }), /already Pending|resend/);
+  const resent = await run(users.owner, "send_final_report_to_business_head", { ideaId: passIdea.ideaId, confirm: true, resend: true });
+  assert.equal(resent.recorded, true);
+  const tok2 = new URL(slackBodies.at(-1).blocks.find((b) => b.type === "actions").elements[0].url).searchParams.get("t");
+  assert.notEqual(tok2, tok);
+  assert.equal((await finalApprovalForToken(tok)).superseded, true);
+  await rejects(decideFinalApproval(tok, "APPROVE", "old link should not work now"), /replaced|newer/);
+  assert.equal((await finalApprovalForToken(tok2)).proposition, "Final pass idea");
+  await rejects(decideFinalApproval(tok2, "APPROVE", "short"), /at least 10/);
+  // expiry
+  const { createHash } = await import("node:crypto");
+  const th = createHash("sha256").update(tok2).digest("hex");
+  await query(`UPDATE sf_final_approval SET expires_at = NOW() - INTERVAL '1 day' WHERE token_hash = $1`, [th]);
+  await rejects(decideFinalApproval(tok2, "APPROVE", "comment long enough for expiry"), /expired/);
+  await query(`UPDATE sf_final_approval SET expires_at = NOW() + INTERVAL '14 days' WHERE token_hash = $1`, [th]);
+  const dd = await decideFinalApproval(tok2, "APPROVE", "Approved after Filter 6 evidence review");
+  assert.equal(dd.decision, "approved");
+  await rejects(decideFinalApproval(tok2, "REJECT", "changing my mind after that"), /already/);
+  const g2 = await run(users.owner, "get_idea", { ideaId: passIdea.ideaId });
+  assert.equal(g2.finalApproval.status, "Approved"); assert.match(g2.finalApproval.comment, /evidence review/);
+  assert.equal(g2.total, 70, "final approval never changes the stored score");
+  // public page
+  const pageIdea = await run(users.owner, "submit_idea", payload({ proposition: "Final page idea", scores: sc(14,14,14,14,14), total: 70, verdict: "GO", idempotencyKey: "fa2" }));
+  await run(users.owner, "submit_filter6", {
+    ideaId: pageIdea.ideaId,
+    verdict: "PASS",
+    payload: { tests: [{ name: "Lab", result: "Ok" }], values: [{ name: "x", status: "VERIFIED" }], finalReview: "Page review text here." },
+    skillVersion: "t1",
+  });
+  await run(users.admin, "send_final_report_to_business_head", { ideaId: pageIdea.ideaId, confirm: true });
+  const t3 = new URL(slackBodies.at(-1).blocks.find((b) => b.type === "actions").elements[1].url).searchParams.get("t");
+  assert.equal((await hit("GET", "/api/other")).handled, false);
+  const g = await hit("GET", `/final-review?t=${t3}&d=REJECT`);
+  assert.equal(g.status, 200); assert.match(g.body, /Final page idea/); assert.match(g.body, /Approve/); assert.match(g.body, /Reject/); assert.match(g.body, /Page review text/);
+  assert.equal((await hit("GET", "/final-review?t=nope")).status, 404);
+  const bad = await hit("POST", "/final-review", { t: t3, d: "APPROVE", comment: "short" });
+  assert.equal(bad.status, 400); assert.match(bad.body, /at least 10/);
+  assert.equal((await run(users.owner, "get_idea", { ideaId: pageIdea.ideaId })).finalApproval.status, "Pending");
+  const ok = await hit("POST", "/final-review", { t: t3, d: "REJECT", comment: "Rejected, evidence gaps remain open" });
+  assert.equal(ok.status, 200); assert.match(ok.body, /Rejected/);
+  assert.match((await hit("GET", `/final-review?t=${t3}`)).body, /Already decided/);
+  assert.equal((await run(users.owner, "get_idea", { ideaId: pageIdea.ideaId })).finalApproval.status, "Rejected");
 }
 
 globalThis.fetch = realFetch;

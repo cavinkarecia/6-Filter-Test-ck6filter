@@ -271,7 +271,7 @@ const names = (listed.json?.result?.tools || []).map((tool) => tool.name);
 check(
   "the tools are the skill screenings plus list, open, and verdict",
   names.join(",") ===
-    "open_input_form,open_home,set_my_team,open_logs_view,request_identity_code,verify_identity_code,get_my_profile,get_directory,submit_idea,get_idea,list_my_ideas,list_pending_decisions,escalate_to_business_head,decide_watch,submit_filter6,get_filter6,list_ideas,open_idea,read_verdict"
+    "open_input_form,open_home,set_my_team,open_logs_view,request_identity_code,verify_identity_code,get_my_profile,get_directory,submit_idea,get_idea,list_my_ideas,list_pending_decisions,escalate_to_business_head,decide_watch,submit_filter6,get_filter6,send_final_report_to_business_head,list_ideas,open_idea,read_verdict"
 );
 const schemas = JSON.stringify(listed.json?.result?.tools || []);
 check("no tool asks for an API key", !/api[_-]?key|password|secret/i.test(schemas));
