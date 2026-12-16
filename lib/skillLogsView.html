@@ -256,13 +256,17 @@ const fmtF=v=>{const n=Math.round(Number(v)*10)/10;return Math.abs(n-Math.round(
 const fTone=v=>Number(v)<10?"ng":Number(v)<12?"wa":"go";
 function gaugeSvg(score){
  // One continuous upper semicircle: red 0-40, amber 40-60, green 60-100 (display bands only).
+ // Polyline along polar points — SVG A-sweep flags were drawing the lower bowl so amber floated above.
  const s=Math.max(0,Math.min(100,Number(score)||0));
  const cx=110,cy=102,r=80,sw=14;
- // Degrees: 180 = left (0), 0 = right (100). y = cy - r*sin so the arc runs through the top.
  const ang=p=>180-(p/100)*180;
  const pt=p=>{const rad=ang(p)*Math.PI/180;return[cx+r*Math.cos(rad),cy-r*Math.sin(rad)]};
- // sweep=1 (clockwise in SVG) joins left→right along the upper semicircle; sweep=0 drew the lower half and broke the join.
- const arc=(a,b,col)=>{const[x0,y0]=pt(a),[x1,y1]=pt(b);return '<path d="M '+x0.toFixed(2)+' '+y0.toFixed(2)+' A '+r+' '+r+' 0 0 1 '+x1.toFixed(2)+' '+y1.toFixed(2)+'" fill="none" stroke="'+col+'" stroke-width="'+sw+'" stroke-linecap="butt"/>'};
+ const arc=(a,b,col)=>{
+  const n=Math.max(6,Math.ceil((b-a)/2));
+  let d="";
+  for(let i=0;i<=n;i++){const[x,y]=pt(a+(b-a)*(i/n));d+=(i?"L ":"M ")+x.toFixed(2)+" "+y.toFixed(2)+" ";}
+  return '<path d="'+d.trim()+'" fill="none" stroke="'+col+'" stroke-width="'+sw+'" stroke-linecap="butt" stroke-linejoin="round"/>';
+ };
  const[nx,ny]=pt(s);
  return '<svg class="chart" viewBox="0 0 220 120" width="100%" style="max-width:280px;display:block;margin:0 auto" role="img" aria-label="Average score '+Math.round(s)+' out of 100">'
   +arc(0,40,"var(--ng)")+arc(40,60,"var(--wa)")+arc(60,100,"var(--go)")

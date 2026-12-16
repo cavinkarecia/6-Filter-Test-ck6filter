@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { buildLogsPayload, buildHomePayload, LOGS_HTML, LOGS_URI } from "../lib/skillLogsView.js";
-assert.equal(LOGS_URI, "ui://six-filter-test/logs-v31.html");
+assert.equal(LOGS_URI, "ui://six-filter-test/logs-v33.html");
 assert.match(LOGS_HTML, /Stats at a glance/);
 assert.match(LOGS_HTML, /Filter strength · marker is the critical line at 10/);
 assert.match(LOGS_HTML, /Insights:/);
@@ -13,7 +13,8 @@ assert.doesNotMatch(LOGS_HTML, /Reality check/);
 assert.doesNotMatch(LOGS_HTML, /The two boxes above use every idea you can see/);
 assert.match(LOGS_HTML, /No ideas yet/);
 assert.match(LOGS_HTML, /function gaugeSvg/);
-assert.match(LOGS_HTML, /0 0 1/); // SVG arc flags: large-arc=0, sweep=1 (upper semicircle)
+assert.match(LOGS_HTML, /Polyline along polar points/);
+assert.doesNotMatch(LOGS_HTML, /A ' \+ r \+ ' ' \+ r \+ ' 0 0 /); // no SVG elliptical-arc flags (lower-bowl bug)
 assert.match(LOGS_HTML, /arc\(0,40/);
 assert.match(LOGS_HTML, /arc\(40,60/);
 assert.match(LOGS_HTML, /arc\(60,100/);
@@ -73,4 +74,32 @@ const twenty = buildLogsPayload({ rows: many, me: { name: "A", canSeeAll: true }
 assert.equal(twenty.stats.total, 20);
 assert.equal(twenty.stats.go + twenty.stats.watch + twenty.stats.nogo, 20);
 assert.equal(twenty.stats.goRate, Math.round((twenty.stats.go / 20) * 100));
+
+// Render gauge HTML for 0 / 1 / 20 ideas — continuous upper semicircle + needle at avg
+function extractGauge(html) {
+  const m = html.match(/function gaugeSvg\(score\)\{[\s\S]*?\n\}/);
+  assert.ok(m, "gaugeSvg source");
+  // eslint-disable-next-line no-new-func
+  const fn = new Function(`${m[0]}; return gaugeSvg;`)();
+  return fn;
+}
+const gauge = extractGauge(LOGS_HTML);
+function assertUpperSemicircle(svg, avg) {
+  assert.match(svg, /aria-label="Average score \d+ out of 100"/);
+  assert.match(svg, /var\(--ng\)/);
+  assert.match(svg, /var\(--wa\)/);
+  assert.match(svg, /var\(--go\)/);
+  // Every path vertex y must sit on/above the diameter (cy=102) for the upper half.
+  const ys = [...svg.matchAll(/[ML]\s+([\d.]+)\s+([\d.]+)/g)].map((m) => Number(m[2]));
+  assert.ok(ys.length >= 18, `expected polyline points, got ${ys.length}`);
+  assert.ok(ys.every((y) => y <= 102.01), `point below diameter: ${ys.filter((y)=>y>102.01).join(",")}`);
+  assert.match(svg, new RegExp(`Average score ${Math.round(avg)}`));
+}
+assertUpperSemicircle(gauge(0), 0);
+assertUpperSemicircle(gauge(62), 62);
+const avg20 = twenty.stats.avgScore;
+assertUpperSemicircle(gauge(avg20), avg20);
+assert.equal(empty.stats.total, 0);
+assert.equal(one.stats.total, 1);
+assert.equal(twenty.stats.total, 20);
 console.log("logs view ok");

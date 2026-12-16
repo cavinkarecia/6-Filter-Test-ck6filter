@@ -15,8 +15,8 @@ import { LOGS_HTML, LOGS_URI } from "../lib/skillLogsView.js";
 import { INPUT_FORM_URI } from "../lib/skillInputForm.js";
 import { parseSpreadsheetImport, pathForHeader } from "../lib/ideaImport.js";
 
-assert.equal(INPUT_FORM_URI, "ui://six-filter-test/input-form-v31.html");
-assert.equal(LOGS_URI, "ui://six-filter-test/logs-v31.html");
+assert.equal(INPUT_FORM_URI, "ui://six-filter-test/input-form-v33.html");
+assert.equal(LOGS_URI, "ui://six-filter-test/logs-v33.html");
 assert.match(LOGS_HTML, /Download bulk template/);
 assert.match(LOGS_HTML, /ui\/open-link/);
 assert.match(LOGS_HTML, /\/templates\/6-filter-test-bulk-template\.xlsx/);
