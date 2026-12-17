@@ -27,8 +27,8 @@ const {
 const { INPUT_FORM_URI } = await import("../lib/skillInputForm.js");
 const { LOGS_URI } = await import("../lib/skillLogsView.js");
 
-assert.equal(INPUT_FORM_URI, "ui://six-filter-test/input-form-v31.html");
-assert.equal(LOGS_URI, "ui://six-filter-test/logs-v31.html");
+assert.equal(INPUT_FORM_URI, "ui://six-filter-test/input-form-v32.html");
+assert.equal(LOGS_URI, "ui://six-filter-test/logs-v32.html");
 assert.ok(GHOST_BANNED_RECEIVER_KEYS.includes("sender_email"));
 assert.ok(GHOST_BANNED_RECEIVER_KEYS.includes("submitterName"));
 assert.equal(GHOST_MIN_COMMENT, 10);

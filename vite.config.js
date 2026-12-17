@@ -4,7 +4,7 @@ import { handleApiRequest } from "./lib/apiRouter.js";
 import { redactSecrets, sendJson } from "./lib/http.js";
 import { applySecurityHeaders } from "./lib/securityHeaders.js";
 import { serveBulkTemplate } from "./lib/serveBulkTemplate.js";
-import { handleIdeaFileRequest } from "./lib/ideaFileAccess.js";
+import { handleIdeaFileRequest, handleBulkFileRequest } from "./lib/ideaFileAccess.js";
 
 const ENV_KEYS = [
   "ANTHROPIC_API_KEY",
@@ -42,6 +42,7 @@ function apiPlugin(env) {
           // Public template download — no login, before any API auth.
           if (await serveBulkTemplate(req, res)) return;
           if (await handleIdeaFileRequest(req, res, { sendJson })) return;
+          if (await handleBulkFileRequest(req, res, { sendJson })) return;
           const handled = await handleApiRequest(req, res);
           if (handled) return;
         } catch (e) {

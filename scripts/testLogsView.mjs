@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { buildLogsPayload, buildHomePayload, LOGS_HTML, LOGS_URI } from "../lib/skillLogsView.js";
-assert.equal(LOGS_URI, "ui://six-filter-test/logs-v31.html");
+assert.equal(LOGS_URI, "ui://six-filter-test/logs-v32.html");
 assert.match(LOGS_HTML, /Stats at a glance/);
 assert.match(LOGS_HTML, /Filter strength · marker is the critical line at 10/);
 assert.match(LOGS_HTML, /Insights:/);
@@ -26,6 +26,10 @@ assert.match(LOGS_HTML, /Ghost votes/);
 assert.match(LOGS_HTML, /Share anonymously/);
 assert.match(LOGS_HTML, /Brand or product names can reveal the team/);
 assert.match(LOGS_HTML, /ghemails/);
+assert.match(LOGS_HTML, /Select all shown/);
+assert.match(LOGS_HTML, /Download selected/);
+assert.match(LOGS_HTML, /get_bulk_files/);
+assert.match(LOGS_HTML, /Include Input page/);
 const R = (email, name, team, role, boss) => [email, { email, name, team, orgRole: role, reportsToEmail: boss || null }];
 const roster = new Map([
   R("bh@x.com", "Bhavna BH", "PC", "Business Head"), R("tl@x.com", "Tara Lead", "PC", "Team Lead", "bh@x.com"),

@@ -17,7 +17,7 @@ import { handleBhReview } from "./lib/bhReview.js";
 import { handleGhostReview } from "./lib/ghostReview.js";
 import { serveBulkTemplate } from "./lib/serveBulkTemplate.js";
 import { startGhostScheduler } from "./lib/ghostMode.js";
-import { handleIdeaFileRequest } from "./lib/ideaFileAccess.js";
+import { handleIdeaFileRequest, handleBulkFileRequest } from "./lib/ideaFileAccess.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DIST = path.join(__dirname, "dist");
@@ -80,6 +80,7 @@ const server = createServer(async (req, res) => {
     if (await handleBhReview(req, res)) return;
     if (await handleGhostReview(req, res)) return;
     if (await handleIdeaFileRequest(req, res, { sendJson })) return;
+    if (await handleBulkFileRequest(req, res, { sendJson })) return;
     if (await handleMcpHttp(req, res)) return;
     const handled = await handleApiRequest(req, res);
     if (handled) return;
